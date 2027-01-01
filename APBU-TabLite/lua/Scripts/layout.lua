@@ -558,27 +558,104 @@ local function alive(a)
     return a and a:IsValid() and not a:IsActorBeingDestroyed()
 end
 
+-- The stock bay is handled by TJItem. Extra bays are separate mesh actors.
+-- Parked=2 directs the native return animation to the single stock bay.
+-- Keep the game's brake (1) and track the chosen custom bay separately.
+local function dockPose(bay)
+    local p=bay.dock:K2_GetActorLocation()
+    return {X=p.X,Y=p.Y,Z=p.Z+.5}
+end
+
+local function moveCart(item,p,yaw)
+    item:K2_SetActorLocation(p,false,{},true)
+    item:K2_SetActorRotation({Pitch=0,Yaw=yaw,Roll=0},true)
+    item:ForceNetUpdate()
+end
+
+local function available(bay,slot)
+    return not bay.occupant and alive(bay.dock) and alive(bay.plane)
+        and bay.plane:GetAddress()==slot.plane:GetAddress()
+end
+
+local function openBay(slot,p)
+    -- Ignore sub-millimetre solver drift on the 65 cm boundary.
+    local best,dist=nil,64.99^2
+    for _,bay in ipairs(docks) do
+        if available(bay,slot) then
+            local q=dockPose(bay)
+            local d=(p.X-q.X)^2+(p.Y-q.Y)^2
+            if math.abs(p.Z-q.Z)<10 and d<dist then best,dist=bay,d end
+        end
+    end
+    return best
+end
+
+local function parkCart(slot,state)
+    local item=slot.cart
+    if not alive(item) or item.Kind~=35 or alive(item.Holder) or item.Parked~=1 then
+        if slot.at and slot.at.occupant==slot then slot.at.occupant=nil end
+        slot.at=nil
+        slot.slide=nil
+        return
+    end
+    local slide=slot.slide
+    if slide then
+        if not alive(slide.bay.dock) then slot.slide=nil;return end
+        local dest=dockPose(slide.bay)
+        local t=math.min(1,(os.clock()-slide.start)/.2)
+        local a=1-(1-t)^2
+        local p=slide.p
+        moveCart(item,{X=p.X+a*(dest.X-p.X),Y=p.Y+a*(dest.Y-p.Y),Z=p.Z+a*(dest.Z-p.Z)},
+            slide.yaw+a*slide.turn)
+        if t>=1 then slot.slide=nil end
+        return
+    end
+    if slot.at or not state or not state:IsValid() then return end
+    local p=item:K2_GetActorLocation()
+    local bay=openBay(slot,p)
+    if not bay then return end
+    local heading=bay.dock:K2_GetActorRotation().Yaw
+    local yaw=item:K2_GetActorRotation().Yaw
+    local turn=(heading-yaw+90)%180-90
+    slot.at=bay
+    bay.occupant=slot
+    slot.slide={bay=bay,start=os.clock(),yaw=yaw,turn=turn,p={X=p.X,Y=p.Y,Z=p.Z}}
+    item:ForceNetUpdate()
+    state:MultiSound(FName("belt_click"),{X=p.X,Y=p.Y,Z=p.Z+50},.7,.8)
+end
+
 local function issueCart(slot)
-    local plane,obj=slot.plane,slot.obj
-    local loc,rot=plane:K2_GetActorLocation(),plane:K2_GetActorRotation()
-    local x,y=offset(loc.X,loc.Y,rot.Yaw,obj.x,obj.y)
-    local pos={X=x,Y=y,Z=loc.Z+0.5}
-    local yaw={Pitch=0,Yaw=rot.Yaw+obj.yaw,Roll=0}
+    local plane=slot.plane
+    -- Another cart can have taken this bay before the day reset.
+    local bay=slot
+    if not available(slot,slot) then
+        for _,other in ipairs(docks) do
+            if available(other,slot) then bay=other;break end
+        end
+        assert(available(bay,slot),"All trolley bays occupied")
+    end
+    local pos=dockPose(bay)
+    local yaw={Pitch=0,Yaw=bay.dock:K2_GetActorRotation().Yaw,Roll=0}
     local item=plane:GetWorld():SpawnActor(StaticFindObject("/Script/TrashJet.TJItem"),pos,yaw)
     assert(alive(item),"Trolley spawn failed")
     local ok,reason=pcall(function()
         item.Kind=35
         item:OnRep_Kind()
+        item.Mesh:SetSimulatePhysics(false)
+        item.Parked=1
         item:K2_SetActorLocation(pos,false,{},true)
         item:K2_SetActorRotation(yaw,true)
         item.bAlwaysRelevant=true
         item:SetReplicateMovement(true)
-        if obj.hidden then item:SetActorHiddenInGame(true) end
+        if slot.obj.hidden then item:SetActorHiddenInGame(true) end
         item:ForceNetUpdate()
     end)
     if not ok then item:K2_DestroyActor();error(reason) end
     slot.cart=item
-    slot.log(string.format("Trolley issued at dock (%d,%d)",obj.x,obj.y))
+    bay.occupant=slot
+    slot.at=bay
+    slot.slide=nil
+    slot.log(string.format("Trolley issued at dock (%d,%d)",bay.obj.x,bay.obj.y))
 end
 
 local function addTrolley(plane,obj,dock,log)
@@ -599,6 +676,8 @@ function layout.checkTrolleys()
     for i=#docks,1,-1 do
         local slot=docks[i]
         if not alive(slot.plane) or not alive(slot.dock) then
+            if slot.at and slot.at.occupant==slot then slot.at.occupant=nil end
+            if slot.occupant then slot.occupant.slide=nil;slot.occupant.at=nil end
             table.remove(docks,i)
         else
             local state=slot.plane:GetWorld().GameState
@@ -606,6 +685,8 @@ function layout.checkTrolleys()
                 slot.day=state.Day
                 slot.pending=4
             end
+            local ok,why=pcall(parkCart,slot,state)
+            if not ok then slot.log("ERROR: Trolley docking: "..tostring(why)) end
             if slot.pending then
                 slot.pending=slot.pending>1 and slot.pending-1 or nil
                 if not alive(slot.cart) then

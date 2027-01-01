@@ -2,7 +2,9 @@
 
 A native Windows x64 launcher and cabin designer for ALL PASSENGERS BUCKLE UP Demo. This independent mod targets Steam build 27809580. The native modules check the game build before loading.
 
-## Build 1.2.7
+## Build 1.2.8
+
+Release an added trolley near an empty added dock on the same aircraft. Once the trolley brakes, it slides into position and plays the game's docking click for the host and nearby players. Stock trolley interactions remain available.
 
 Use Windows x64, PowerShell 7, Visual Studio 2022 C++ x64 build tools, the Windows SDK and 64-bit CPython 3.11 with the Python launcher. From the repository root run
 
