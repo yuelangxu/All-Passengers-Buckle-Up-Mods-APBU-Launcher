@@ -160,7 +160,18 @@ inline void contents(HDC dc){
         tr(L"Click a rack to stock it. Right-click to clear.",L"点击货架设置开局餐品，右键取消。")};
     if(!wide&&!movable)label(dc,summary,detail,note,dx+22,dy+465,three?380:510,29);
     int textX=pageIndex==Tools?(W-554)/2+24:dx+(wide?550:24),textY=dy+(pageIndex==Tools?475:wide?496:506);
-    if(canStack&&autoStack){
+    if(movable&&canFlip()&&!handTool&&!panning&&!spacePan){
+        auto* obj=positionTarget();
+        int mask=obj?obj->flip:nextFlip;
+        int y0=textY-(wide?0:4);
+        label(dc,obj?tr(L"Flip model",L"模型镜像"):tr(L"Next model",L"下一件镜像"),detail,ink,textX,y0,111,28);
+        button(dc,FlipLR,textX+113,y0,119,28,tr(L"Left / right",L"左右镜像"),mask&1);
+        button(dc,FlipFB,textX+239,y0,128,28,tr(L"Front / back",L"前后镜像"),mask&2);
+        auto hint=stacking()?tr(L"Click to stack. Esc exits.",L"点已有物件叠放，Esc 退出。"):
+            obj?tr(L"Click again to restore.",L"原地翻转模型，再点一次恢复。"):
+            tr(L"Applies to the next item only.",L"仅对下一件新放置的物品生效。");
+        label(dc,hint,detail,note,wide?textX+381:textX,wide?y0:y0+29,wide?288:380,wide?28:22);
+    }else if(canStack&&autoStack){
         label(dc,stacking()?tr(L"Click to align and stack. Esc exits.",L"点已有物件自动对齐并向上叠放，Esc 退出。"):
             tr(L"Choose a small item to stack.",L"请选微波炉、咖啡机、马桶或垃圾桶。"),detail,blue,textX,textY,wide?650:380,23);
         label(dc,tr(L"One click per layer. Ctrl + Z to undo.",L"每点一次加一层，Ctrl + Z 撤销。"),detail,note,textX,textY+24,wide?650:380,23);

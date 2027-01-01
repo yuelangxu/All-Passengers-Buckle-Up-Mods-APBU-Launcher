@@ -9,7 +9,7 @@ local function unwrap(component)
     return component
 end
 
-local function extra(plane, template, obj)
+local function extra(plane, template, obj, flipModel)
     local world = plane:GetWorld()
     local cls = StaticFindObject("/Script/Engine.StaticMeshActor")
     -- A late join can receive the initial world pose before the replicated
@@ -31,6 +31,7 @@ local function extra(plane, template, obj)
         end
         c:SetCollisionProfileName(template:GetCollisionProfileName(),true)
         actor:K2_AttachToActor(plane,FName("None"),1,1,1,false)
+        if obj.flip then flipModel(actor,obj,true) end
         actor.bAlwaysRelevant = true
         actor:SetReplicates(true)
         c:SetIsReplicated(true)
@@ -448,7 +449,7 @@ local function ownFixtures(plane,actors,plan)
     end
 end
 
-function cargo.apply(plan, plane, log)
+function cargo.apply(plan, plane, log, _, flipModel)
     local comps = plane:K2_GetComponentsByClass(StaticFindObject("/Script/Engine.StaticMeshComponent"))
     local stock, used = {{},{}}, {0,0}
     for i = 1,#comps do
@@ -465,7 +466,7 @@ function cargo.apply(plan, plane, log)
         for i=4,#plan.cargo do
             local obj = plan.cargo[i]
             local k = obj.kind
-            local c,actor = extra(plane,stock[k][1],obj)
+            local c,actor = extra(plane,stock[k][1],obj,flipModel)
             spawned[#spawned+1] = actor
             c:K2_SetRelativeLocation({X=obj.x,Y=obj.y,Z=obj.z or 0},false,{},true)
             c:K2_SetRelativeRotation({Pitch=obj.pitch or 0,Yaw=obj.yaw,Roll=obj.roll or 0},false,{},true)

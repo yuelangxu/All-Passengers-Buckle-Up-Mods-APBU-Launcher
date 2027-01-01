@@ -55,14 +55,17 @@ local function moveStation(a,plane,pos,stock)
     a:ForceNetUpdate()
 end
 
-function galley.apply(plan,plane,log)
+function galley.apply(plan,plane,log,_,flipModel)
     local poses, remove = plan.galley or {}, plan.remove or {}
     local world = plane:GetWorld():GetAddress()
     local disabled = {}
     for id,stock in pairs(stations) do
         disabled[id]=remove[stock.kind] or (plan.disabledFixtures and plan.disabledFixtures[id])
     end
-    local actors = findStations(poses,plane,world,disabled,plan.invisible or {})
+    local wanted={}
+    for id in pairs(plan.invisible or {}) do wanted[id]=true end
+    for id in pairs(plan.flipped or {}) do wanted[id]=true end
+    local actors = findStations(poses,plane,world,disabled,wanted)
     if galley.world ~= world then galley.world, galley.disabled = world, {} end
     for id,removed in pairs(disabled) do
         local actor=actors[id]
@@ -89,6 +92,14 @@ function galley.apply(plan,plane,log)
             end)
             if ok then applied = applied+1
             else log("ERROR: Cannot move fixture "..i..": "..tostring(err)) end
+        end
+    end
+    for id,spec in pairs(plan.flipped or {}) do
+        if not disabled[id] then
+            local actor=assert(actors[id],"missing station for flip "..id)
+            if not poses[id] then actor:K2_AttachToActor(plane,FName("None"),1,1,1,false) end
+            actor.bAlwaysRelevant=true
+            flipModel(actor,spec)
         end
     end
     -- Suppress rendering only. The original location, interaction and collision stay active.

@@ -145,6 +145,24 @@ function layout.parse(text)
             end
             if #plan.passengers + #plan.pilots >= maxSeats then return nil, "too many seats" end
             seatOrder[#seatOrder+1] = addSeat(plan,x,y,kind,networkAngle(yaw),z,hidden,exterior,scale)
+        elseif line:sub(1,1) == "F" then
+            local group,id,mask=line:match("^F%s+([SGACO])%s+(%d+)%s+([123])$")
+            id,mask=tonumber(id),tonumber(mask)
+            local target
+            if group=="S" then target=seatOrder[id]
+            elseif group=="C" and id>3 and plan.cargoEnabled then target=plan.cargo[id]
+            elseif group=="A" and plan.additions then target=plan.additions[id]
+            elseif group=="O" and (id==1 or id==2) then
+                plan.cockpit=plan.cockpit or {}
+                plan.cockpit[id]=plan.cockpit[id] or {x=1153,scale=100}
+                target=plan.cockpit[id]
+            elseif group=="G" and (id<=5 or id==18) then
+                plan.flipped=plan.flipped or {}
+                plan.flipped[id]=plan.flipped[id] or {}
+                target=plan.flipped[id]
+            end
+            if not target or target.flip then return nil,"invalid model flip at line "..lineno end
+            target.flip=mask
         elseif line:sub(1,1) == "V" then
             local group,id=line:match("^V%s+([SGAO])%s+(%d+)$")
             id=tonumber(id)
@@ -342,7 +360,7 @@ function layout.parse(text)
             local found
             for i,c in ipairs(plan.cargo) do
                 if c.x == stock[1] and c.y == stock[2] and c.kind == stock[3] and c.yaw == 0 then
-                    if c.pitch ~= nil or c.mealMode then return nil,"stock cargo cannot rotate or use M" end
+                    if c.pitch ~= nil or c.mealMode or c.flip then return nil,"stock cargo cannot rotate or use M" end
                     found = i
                     break
                 end
@@ -370,13 +388,34 @@ function layout.read(path)
     return layout.parse(text)
 end
 
+-- Attached stations replicate their scale with the attachment. Replicating
+-- their root separately can leave client-created doors at positive scale.
+local staticFlips={}
+local nextViewerCheck=0
+local viewers={}
+local function flipModel(actor,spec,mesh)
+    if not spec or not spec.flip then return end
+    local v=actor.RootComponent.RelativeScale3D
+    local scale={X=spec.flip>=2 and -v.X or v.X,Y=spec.flip%2==1 and -v.Y or v.Y,Z=v.Z}
+    if mesh then
+        -- A late join may process its initial mesh before the plane attachment.
+        -- Refresh the component scale once the client has a pawn.
+        staticFlips[#staticFlips+1]={actor=actor,scale=scale,due=os.clock()+2}
+        actor.RootComponent:SetRelativeScale3D(scale)
+        return
+    end
+    actor:SetActorRelativeScale3D(scale)
+    actor:SetReplicateMovement(true)
+    actor:ForceNetUpdate()
+end
+
 -- Only load extensions that are present in the current layout.
 local function applyModule(name, dir, plan, plane, log, racks)
     local ok, err = pcall(function()
         if not layout[name] then
             layout[name] = assert(loadfile(dir .. "../APBUTabLite/Scripts/" .. name .. ".lua"))()
         end
-        return layout[name].apply(plan, plane, log, racks)
+        return layout[name].apply(plan, plane, log, racks, flipModel)
     end)
     if not ok then log("ERROR: Cannot apply " .. name .. ": " .. tostring(err));return end
     return err
@@ -427,6 +466,7 @@ function layout.adjustCockpit(plan,plane,metadata,log)
                         st:K2_SetActorRelativeLocation({X=spec.x,Y=y,Z=0},false,{},true)
                         local scale=spec.scale/100
                         st:SetActorScale3D({X=scale,Y=scale,Z=scale})
+                        flipModel(st,spec)
                         st:SetReplicateMovement(true)
                         st:ForceNetUpdate()
                         local meta=metadata[st:GetAddress()]
@@ -448,7 +488,7 @@ end
 function layout.applyExtras(dir, plan, plane, log)
     local racks
     if plan.cargoEnabled then racks=applyModule("cargo",dir,plan,plane,log) end
-    if plan.galley or plan.additions or plan.disabledFixtures or plan.invisible then applyModule("galley",dir,plan,plane,log) end
+    if plan.flipped or plan.galley or plan.additions or plan.disabledFixtures or plan.invisible then applyModule("galley",dir,plan,plane,log) end
     if plan.pantry then applyModule("pantry",dir,plan,plane,log,racks) end
 end
 
@@ -476,6 +516,7 @@ end
 -- Hiding the actor replicates its render state without disabling the
 -- visibility trace used by native interaction. Pawn collision is independent.
 function layout.applySeatFlags(st,tc,meta,patchCollision,pending)
+    flipModel(st,tc)
     if meta then meta.hidden,meta.exterior = tc.hidden,tc.exterior end
     if tc.hidden then
         st:SetActorHiddenInGame(true)
@@ -537,6 +578,7 @@ local function spawnFixtureMesh(plane,obj,meshName)
         c:SetStaticMesh(original.StaticMesh)
         c:SetCollisionProfileName(original:GetCollisionProfileName(),true)
         actor:K2_AttachToActor(plane,FName("None"),1,1,1,false)
+        flipModel(actor,obj,true)
         actor.bAlwaysRelevant=true
         actor:SetReplicates(true)
         c:SetIsReplicated(true)
@@ -647,6 +689,7 @@ local function issueCart(slot)
         item:K2_SetActorRotation(yaw,true)
         item.bAlwaysRelevant=true
         item:SetReplicateMovement(true)
+        if slot.obj.flip then item.RootComponent:SetIsReplicated(true);flipModel(item,slot.obj) end
         if slot.obj.hidden then item:SetActorHiddenInGame(true) end
         item:ForceNetUpdate()
     end)
@@ -672,7 +715,44 @@ function layout.isAddedCart(item)
     return false
 end
 
+local function refreshFlips()
+    if #staticFlips==0 then return end
+    local now=os.clock()
+    if now>=nextViewerCheck then
+        nextViewerCheck=now+1
+        local seen={}
+        for _,pc in ipairs(FindAllOf("TJPlayerController") or {}) do
+            if alive(pc) and not pc:IsLocalController() and alive(pc.Pawn) then
+                local id=pc:GetAddress()
+                seen[id]=pc.Pawn:GetAddress()
+                if viewers[id]~=seen[id] then
+                    for _,entry in ipairs(staticFlips) do if not entry.restore then entry.due=now+1.5 end end
+                end
+            end
+        end
+        viewers=seen
+    end
+    for i=#staticFlips,1,-1 do
+        local e=staticFlips[i]
+        if not alive(e.actor) then table.remove(staticFlips,i)
+        elseif e.due and now>=e.due then
+            local v=e.scale
+            if not e.restore then
+                -- Dirty the scale without a visible jump, then send the exact
+                -- dimensions again. This also handles a newly resolved parent.
+                e.actor.RootComponent:SetRelativeScale3D({X=v.X,Y=v.Y,Z=v.Z-.0005})
+                e.restore=true;e.due=now+.2
+            else
+                e.actor.RootComponent:SetRelativeScale3D(v)
+                e.restore=nil;e.due=nil
+            end
+            e.actor:ForceNetUpdate()
+        end
+    end
+end
+
 function layout.checkTrolleys()
+    refreshFlips()
     for i=#docks,1,-1 do
         local slot=docks[i]
         if not alive(slot.plane) or not alive(slot.dock) then
@@ -721,6 +801,7 @@ function layout.addStations(plan,plane,spawn,metadata,ipc,log)
             local z = obj.z or (obj.kind==15 and 125 or (obj.kind==11 or obj.kind==14) and 95 or 0)
             station = assert(spawn(i,obj,toilet and 18 or obj.kind,z,scale),
                 "Station creation failed")
+            if not toilet then flipModel(station,obj) end
             if toilet then
                 local addr = station:GetAddress()
                 metadata[addr].isToilet, metadata[addr].hidden = true,true

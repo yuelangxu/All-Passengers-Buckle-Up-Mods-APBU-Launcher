@@ -87,6 +87,15 @@ int main() {
         Check(!decode("APBU_CABIN 1\nA 22 0 0 0\nR A 1 0 0 158\n",q),"No bowl outside cabin");
         p.extras[0].pitch=15;Check(stackPosition(p,high)==StackResult::Blocked,"Reject unstable base");
         const std::string hdr="APBU_CABIN 1\n";
+        {
+            Plan a,b;
+            std::string sample="APBU_CABIN 1\nS 410 60 18 0\nA 14 400 0 90\nA 22 -100 0 0\nF A 1 1\nF S 1 2\nF G 1 3\nF O 1 1\nF A 2 2\nW 2\nV A 1\n";
+            Check(decode(sample,a)&&decode(encode(a),b)&&b.extras.size()==2&&b.extras[0].flip==1&&
+                b.extras[0].hidden&&b.extras[0].yaw==90&&b.extras[1].flip==2&&!b.extras[1].canSit&&
+                b.seats[0].flip==2&&b.fixtures[1].flip==3&&b.cockpit[0].flip==1,"Independent local model flips");
+            for(auto bad:{"F A 1 3","F A 0 1","F A 3 1","F S 1 0","F O 2 4","F G 6 1","F C 3 1"})
+                Check(!decode(sample+bad+"\n",a),"Reject malformed or duplicate flip");
+        }
         Check(decode(hdr+"A 35 310 110 90\nA 22 100 50 0\nW 2\n",p)&&decode(encode(p),q)&&q.extras.size()==2&&q.extras[0].kind==35&&!q.extras[1].canSit,"Cart dock round trip alongside toilet");
         Check(!decode(hdr+"A 35 0 300 90\n",p)&&!decode(hdr+"A 35 0 0 90\nR A 1 0 0 5\n",p),"Cart stays on cabin floor");
         std::string full=hdr;

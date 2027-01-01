@@ -52,7 +52,9 @@ struct Object {
     int z;
     bool hidden;
     bool canSit=true;
+    int flip=0; // local Y (left/right) = 1, local X (front/back) = 2
     int scalePercent=100;
+    int forwardSign() const {return (flip&2)?-1:1;}
     double pitch=0,roll=0;
     constexpr Object(int x0=0,int y0=0,int type=0,double heading=0,int height=0,bool invisible=false)
         :x(x0),y(y0),kind(type),yaw(heading),z(height),hidden(invisible){}
@@ -164,7 +166,7 @@ inline int level(const Object& o){return (o.z>=165?316:seatLevel(o.x,o.y))-(o.ki
 // Forward-facing crew stations use a point behind the visible cushion.
 inline int seatX(const Object& o){
     if(o.kind==18||o.yaw!=0||o.x==1040||std::abs(o.y)>185)return o.x;
-    return o.x+int(std::round(.3*o.scalePercent));
+    return o.x+int(std::round(.3*o.scalePercent*o.forwardSign()));
 }
 inline bool fits(const Object& o,const std::vector<Object>& list){
     if(o.scalePercent<65||o.scalePercent>125||o.x< -1136||o.x>1115||o.y< -1100||o.y>1100||o.z< -100||o.z>500||
@@ -212,6 +214,14 @@ inline std::string encode(const Plan& p){
     if(!p.fridge)s<<"A -12 0 0 0\n";
     if(!p.microwave)s<<"A -14 0 0 0\n";
     for(auto v:p.extras)s<<"A "<<v.kind<<' '<<v.x<<' '<<v.y<<' '<<yawText(v.yaw)<<'\n';
+    auto flip=[&](char g,int id,const Object& o){
+        if(o.flip)s<<"F "<<g<<' '<<id<<' '<<o.flip<<'\n';
+    };
+    for(int i=0;i<int(p.seats.size());++i)flip('S',i+1,p.seats[i]);
+    for(auto& o:p.cockpit)flip('O',o.kind,o);
+    for(int i=3;i<int(p.cargo.size());++i)flip('C',i+1,p.cargo[i]);
+    for(int i:{0,1,2,3,4,5,18})if(fixturePresent(p,i))flip('G',i,p.fixtures[i]);
+    for(int i=0;i<int(p.extras.size());++i)flip('A',i+1,p.extras[i]);
     // Older versions ignored the seat visibility bit. Only explicit V records opt in.
     for(int i=0;i<int(p.seats.size());++i)if(p.seats[i].hidden)s<<"V S "<<i+1<<'\n';
     for(auto& o:p.cockpit)if(o.hidden)s<<"V O "<<o.kind<<'\n';
@@ -285,6 +295,16 @@ inline bool decode(const std::string& raw,Plan& result){
             else if(o.kind==15&&roomFor(p,15)&&wallSlot(o))p.extras.push_back(o);
             else if((o.kind==11||o.kind==17||o.kind==12||o.kind==14||o.kind==28||((o.kind==22||o.kind==35)&&std::abs(o.y)<=185))&&roomFor(p,o.kind))p.extras.push_back(o);
             else return false;
+        }else if(k=='F'){
+            char group;int mask;Object* target=nullptr;
+            if(!(s>>group>>i>>mask)||mask<1||mask>3)return false;
+            if(group=='S'&&i>0&&i<=int(p.seats.size()))target=&p.seats[i-1];
+            if(group=='O'&&i>=1&&i<=2)target=&p.cockpit[i-1];
+            if(group=='C'&&i>3&&i<=int(p.cargo.size()))target=&p.cargo[i-1];
+            if(group=='A'&&i>0&&i<=int(p.extras.size()))target=&p.extras[i-1];
+            if(group=='G'&&fixtureFlag(i)&&fixturePresent(p,i))target=&p.fixtures[i];
+            if(!target||target->flip)return false;
+            target->flip=mask;
         }else if(k=='V'){
             char group;Object* target=nullptr;
             if(!(s>>group>>i))return false;
@@ -349,7 +369,7 @@ inline bool decode(const std::string& raw,Plan& result){
         }else return false;
         if(s>>k)return false;
     }
-    for(int i:{0,1,2,3,4,5,18})if(!fixturePresent(p,i)&&p.fixtures[i].hidden)return false;
+    for(int i:{0,1,2,3,4,5,18})if(!fixturePresent(p,i)&&(p.fixtures[i].hidden||p.fixtures[i].flip))return false;
     if(p.cargoEdited){
         if(p.cargo.size()<3)return false;
         auto base=defaults();

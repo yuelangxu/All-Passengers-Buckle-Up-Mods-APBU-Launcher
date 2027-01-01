@@ -34,7 +34,7 @@ inline bool mirrorSeats(bool leftToRight){
             return stop(tr(L"No space for a mirrored seat.",L"镜像位置空间不足。"));
         if(unchanged)unchanged=std::any_of(model.seats.begin(),model.seats.end(),[&](const Object& old){
             return old.x==copy.x&&old.y==copy.y&&old.kind==copy.kind&&old.yaw==copy.yaw&&
-                old.z==copy.z&&old.pitch==copy.pitch&&old.roll==copy.roll&&old.hidden==copy.hidden&&old.scalePercent==copy.scalePercent;
+                old.z==copy.z&&old.pitch==copy.pitch&&old.roll==copy.roll&&old.flip==copy.flip&&old.hidden==copy.hidden&&old.scalePercent==copy.scalePercent;
         });
         kept.push_back(copy);
     }

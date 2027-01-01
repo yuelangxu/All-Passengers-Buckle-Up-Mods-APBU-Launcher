@@ -62,7 +62,7 @@ inline Pick objectAt(POINT pt){
         }
         if(deck)return {};
         for(auto o:model.cockpit){
-            o.x+=int(.31632*o.scalePercent);
+            o.x+=int(.31632*o.scalePercent*o.forwardSign());
             if(match(o,78,78))return {Part::Fixed,0,o,78,78};
         }
         if(match(model.toilet,75,62))return {Part::Fixed,0,model.toilet,75,62};
@@ -76,7 +76,7 @@ inline bool removePart(Pick p){
         case Part::Seat:model.seats.erase(model.seats.begin()+i);break;
         case Part::Stock:
             if(!fixtureFlag(i)||!fixturePresent(model,i))return false;
-            model.fixtures[i].hidden=false;model.*fixtureFlag(i)=false;break;
+            model.fixtures[i].flip=0;model.fixtures[i].hidden=false;model.*fixtureFlag(i)=false;break;
         case Part::Extra:model.extras.erase(model.extras.begin()+i);break;
         case Part::Cargo:removeCargo(model,i);break;
         case Part::Meal:model.stores.erase(model.stores.begin()+i);break;

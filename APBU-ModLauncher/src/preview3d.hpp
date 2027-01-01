@@ -272,7 +272,7 @@ struct Image {
 inline Frame place(const Object& o) {
     auto f=Frame{}.sub(float(o.x),float(o.y),float(o.z),o.yaw).tilt(float(-o.pitch));
     float a=float(o.roll)*rad,c=std::cos(a),s=std::sin(a);
-    return {f.o,f.x,f.y*c-f.z*s,f.z*c+f.y*s};
+    return {f.o,f.x*((o.flip&2)?-1.f:1.f),(f.y*c-f.z*s)*((o.flip&1)?-1.f:1.f),f.z*c+f.y*s};
 }
 constexpr Pixel alloy=0xb4c1ce, trim=0xe5edf4, rail=0x788da2, ink=0x263950, steel=0x44596a;
 #include "asset_draw.hpp"

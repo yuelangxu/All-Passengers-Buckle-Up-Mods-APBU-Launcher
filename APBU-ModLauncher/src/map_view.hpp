@@ -114,7 +114,7 @@ inline void drawPlan(HDC dc){
                 mark(o,int(o.scalePercent*.75),int(o.scalePercent*.62),j==over&&brush==3?red:blue,false,j==chosen);
         }
         if(!deck)for(auto o:model.cockpit)if(o.hidden){
-            o.x+=int(.31632*o.scalePercent);mark(o,78,78,violet,true);
+            o.x+=int(.31632*o.scalePercent*o.forwardSign());mark(o,78,78,violet,true);
         }
         for(int i:{0,1,2,3,4,5,18}){
             auto o=model.fixtures[i];
@@ -127,7 +127,7 @@ inline void drawPlan(HDC dc){
         }
         if(pageIndex==Seats&&(chosen<=-2||over<=-2)){
             auto native=model.cockpit[-2-(over<=-2?over:chosen)];
-            native.x+=int(std::round(.31632*native.scalePercent));
+            native.x+=int(std::round(.31632*native.scalePercent*native.forwardSign()));
             mark(native,int(native.scalePercent*.787),int(native.scalePercent*.777),blue,false,true);
         }
         if(boxing){

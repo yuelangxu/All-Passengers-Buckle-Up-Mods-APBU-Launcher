@@ -27,8 +27,8 @@ inline std::pair<int,int> fixtureSize(int n,double angle,int kind=0){
 }
 inline Object center(Object o){
     if(o.kind!=18){
-        o.x+=int(std::round(o.scalePercent*.3*std::cos(o.yaw*degreesToRadians)));
-        o.y+=int(std::round(o.scalePercent*.3*std::sin(o.yaw*degreesToRadians)));
+        o.x+=int(std::round(o.scalePercent*.3*o.forwardSign()*std::cos(o.yaw*degreesToRadians)));
+        o.y+=int(std::round(o.scalePercent*.3*o.forwardSign()*std::sin(o.yaw*degreesToRadians)));
     }
     return o;
 }

@@ -8,7 +8,7 @@ using std::wstring;
 using std::to_wstring;
 using namespace style;
 enum Page {Seats,Bins,Aft,Tools,Galley,Pantry};
-enum Action {BackToMain=1,Render,Undo,Reset,Clear,CCW,CW,Door,Replace,Tab=20,Brush=30,Minus=40,Plus=50,ZoomIn=60,ZoomOut,Fit,Expand,Raise,Lower,Layer,EditHeading,Service=80,DeleteSeat=99,PaintMode,Smaller,Larger,OpenPlan,ExportPlan,FileMenu,SlideDoor,MirrorLayer,PanMap,BoxMode,PositionX,PositionY,PositionZ,Protect,SeeKitchen,SeeLocker,ClearLever,SeeItem,Food=120,Disable=150,ExtraWC,CloseTools,OpenTools,Eraser,ToolCabinet,AllowSit,BlockSit,Invisible,AutoStack,EditPitch=170,EditRoll,ToolDecrease=200,ToolIncrease=220};
+enum Action {BackToMain=1,Render,Undo,Reset,Clear,CCW,CW,Door,Replace,Tab=20,Brush=30,Minus=40,Plus=50,ZoomIn=60,ZoomOut,Fit,Expand,Raise,Lower,Layer,EditHeading,Service=80,DeleteSeat=99,PaintMode,Smaller,Larger,OpenPlan,ExportPlan,FileMenu,SlideDoor,MirrorLayer,PanMap,BoxMode,PositionX,PositionY,PositionZ,Protect,SeeKitchen,SeeLocker,ClearLever,SeeItem,Food=120,Disable=150,ExtraWC,CloseTools,OpenTools,Eraser,ToolCabinet,AllowSit,BlockSit,Invisible,AutoStack,FlipLR,FlipFB,EditPitch=170,EditRoll,ToolDecrease=200,ToolIncrease=220};
 struct Target { RECT r;int action; };
 inline HWND panel=nullptr;
 inline std::vector<Target> targets;
@@ -22,6 +22,7 @@ inline double angle=0;
 inline int seatPercent=100,chosen=-1;
 // Scale and elevation on the brush never inherit the last selected seat.
 inline bool rubber=false,autoStack=false;
+inline int nextFlip=0;
 inline int selectedBin=-1,selectedMeal=-1;
 inline int chosenCargo=-1,chosenExtra=-1;
 inline constexpr int stockToilet=-2;
@@ -51,7 +52,7 @@ inline int pick(POINT pt){
     return 0;
 }
 inline bool loadPlan(){
-    history.clear();message.clear();model=defaults();previous.clear();
+    nextFlip=0;history.clear();message.clear();model=defaults();previous.clear();
     std::error_code ec;bool exists=fs::exists(file,ec);
     if(ec||(exists&&(fs::file_size(file,ec)>8192||ec||!ReadTextFile(file,previous)||!decode(previous,model)))){
         message=tr(L"Invalid layout. File left untouched.",L"布局文件无效，原文件未改动。");return false;
@@ -93,9 +94,9 @@ inline int under(POINT pt){
     if(pageIndex==Seats){
         if(spatial&&preview::pickedSeat>=-3&&preview::pickedSeat!=-1&&preview::pickedSeat<int(model.seats.size()))return preview::pickedSeat;
         if(!deck)for(int k=0;k<2;++k){
-            auto seat=model.cockpit[k];const auto px0=seat.x;seat.x+=int(std::round(.31632*seat.scalePercent));
+            auto seat=model.cockpit[k];const auto px0=seat.x;seat.x+=int(std::round(.31632*seat.scalePercent*seat.forwardSign()));
             if(containsFootprint(seat,.787*seat.scalePercent,.777*seat.scalePercent,x,y,3)||
-                (x>=px0+40&&x<=px0+105&&std::abs(y-seat.y)<=18))return -2-k;
+                ((x-px0)*seat.forwardSign()>=40&&(x-px0)*seat.forwardSign()<=105&&std::abs(y-seat.y)<=18))return -2-k;
         }
         for(int i=0;i<(int)model.seats.size();++i){
             auto s=center(model.seats[i]);if(layerOf(s)!=deck)continue;
@@ -105,7 +106,7 @@ inline int under(POINT pt){
         for(int i=0;i<(int)model.seats.size();++i){
             auto s=center(model.seats[i]);if(layerOf(s)!=deck)continue;
             if(s.kind!=18){
-                double a=s.yaw*degreesToRadians,offset=.39*s.scalePercent;
+                double a=s.yaw*degreesToRadians,offset=.39*s.scalePercent*s.forwardSign();
                 s.x+=int(std::round(offset*std::cos(a)));s.y+=int(std::round(offset*std::sin(a)));
                 if(containsFootprint(s,.6*s.scalePercent,.08*s.scalePercent,x,y,1))return i;
             }
@@ -196,7 +197,7 @@ inline Object* selectedToilet(){
     return &model.extras[chosenExtra];
 }
 inline void selectStockToilet(){
-    chosenExtra=stockToilet;chosenCargo=grab=-1;extraKind=22;angle=0;
+    nextFlip=0;chosenExtra=stockToilet;chosenCargo=grab=-1;extraKind=22;angle=0;
     if(pageIndex==Aft)brush=2;
     message.clear();refresh();
 }
@@ -225,6 +226,7 @@ inline void stamp(POINT pt,bool first){
     if(pageIndex==Aft&&(brush==2||remove||findExtra(worldX(pt),worldY(pt))>=0)&&extraStamp(pt,first))return;
     if(pageIndex==Seats){
         if(i<=-2&&first){
+            nextFlip=0;
             chosen=i;angle=0;
             if(remove)message=tr(L"Keep both primary pilots.",L"两张主驾驶位必须保留。");
             else message.clear();
@@ -234,7 +236,7 @@ inline void stamp(POINT pt,bool first){
         if(i>=0&&!(grab>=0&&!first)&&!forceAdd()){
             if(remove){model.seats.erase(model.seats.begin()+i);chosen=-1;}
             else if(first){
-                chosen=i;auto o=model.seats[i];grab=i;message.clear();
+                nextFlip=0;chosen=i;auto o=model.seats[i];grab=i;message.clear();
                 int nextBrush=o.kind==18?0:o.kind;
                 if(brush!=nextBrush){seatPercent=100;rise=0;}
                 brush=nextBrush;angle=o.yaw;
@@ -246,16 +248,16 @@ inline void stamp(POINT pt,bool first){
             if(!first&&grab<0&&!seatClearOfSeats(o,model.seats))return;
             if(layerOf(o)!=deck||!allowed(o,pt,grab)){message=tr(L"Outside this layer or seat limit reached.",L"超出本层可放范围或已达座位上限。");refresh();return;}
             if(grab>=0&&grab<(int)model.seats.size()){o.hidden=model.seats[grab].hidden;model.seats[grab]=o;chosen=grab;}
-            else{model.seats.push_back(o);chosen=(int)model.seats.size()-1;}
+            else{o.flip=nextFlip;nextFlip=0;model.seats.push_back(o);chosen=(int)model.seats.size()-1;}
             angle=o.yaw;
         }
     }else if(pageIndex==Galley){
         if(first&&!remove&&!spatial&&!forceAdd()&&pickService(pt))return;
         const int hitExtra=findExtra(worldX(pt),worldY(pt));
         if(first&&i>=0&&hitExtra<0&&!forceAdd()){
-            extraKind=0;chosenExtra=-1;fixture=i;angle=model.fixtures[i].yaw;
+            nextFlip=0;extraKind=0;chosenExtra=-1;fixture=i;angle=model.fixtures[i].yaw;
             if(erase&&fixtureFlag(i)){
-                model.fixtures[i].hidden=false;model.*fixtureFlag(i)=false;
+                model.fixtures[i].flip=0;model.fixtures[i].hidden=false;model.*fixtureFlag(i)=false;
                 model.custom=true;extraKind=paintKind(i);
             }else if(!erase)grab=50+i;
             message.clear();refresh();return;
@@ -271,6 +273,7 @@ inline void stamp(POINT pt,bool first){
         if(!deck&&original&&fixture!=3&&model.moved[fixture]&&model.fixtures[fixture].z!=originals()[fixture].z)
             o.z=model.fixtures[fixture].z;
         if(!serviceFits(fixture,o,pt,-1,false,true)){message=tr(L"Keep clear of other items and doors.",L"请避开已有物件、隔板和开关。");refresh();return;}
+        o.flip=model.fixtures[fixture].flip;
         o.hidden=model.fixtures[fixture].hidden;
         model.fixtures[fixture]=o;model.moved[fixture]=true;angle=o.yaw;
     }else if(pageIndex==Bins){
@@ -282,17 +285,18 @@ inline void stamp(POINT pt,bool first){
             if(i<0)return;
             chosenCargo=-1;removeCargo(model,i);
         }else{
-            if(first&&i>=0&&!forceAdd()){chosenExtra=-1;extraKind=0;chosenCargo=grab=i;angle=model.cargo[i].yaw;refresh();return;}
+            if(first&&i>=0&&!forceAdd()){chosenExtra=-1;extraKind=0;nextFlip=0;chosenCargo=grab=i;angle=model.cargo[i].yaw;refresh();return;}
             if(!first&&grab<0)return;
             if(worldX(pt)>990||worldX(pt)<-1140||(!deck&&std::abs(worldY(pt))>195)){message=tr(L"Choose a point on this layer.",L"请在本层范围内放置。");refresh();return;}
             Object o=candidate(pt);Plan trial=model;
             if(grab>=0){
                 trial.cargo[grab]=o;trial.cargoEdited=true;
             }
-            else if(trial.cargo.size()<20){trial.cargo.push_back(o);trial.cargoEdited=true;}
+            else if(trial.cargo.size()<20){o.flip=nextFlip;trial.cargo.push_back(o);trial.cargoEdited=true;}
             else return;
             bool blocked=itemLayer(o)!=deck||!validItemLocation(o);
             if(blocked){message=tr(L"Objects need more clearance.",L"空间不足，请避开其他物品。");return;}
+            if(grab<0)nextFlip=0;
             chosenCargo=grab>=0?grab:int(trial.cargo.size())-1;chosenExtra=-1;angle=o.yaw;
             model=trial;
         }

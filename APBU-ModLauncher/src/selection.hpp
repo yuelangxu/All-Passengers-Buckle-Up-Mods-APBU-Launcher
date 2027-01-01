@@ -133,7 +133,7 @@ inline int selectedCoordinate(int axis){
         return axis==3&&deck==1?316:0;
     }
     auto v=pageIndex==Seats&&!primarySelected()?center(*p):*p;
-    if(primarySelected())v.x+=int(std::round(.31632*p->scalePercent));
+    if(primarySelected())v.x+=int(std::round(.31632*p->scalePercent*p->forwardSign()));
     if(axis==1)return v.x+deltaX+1350;
     if(axis==2)return yOrigin()-v.y-deltaY;
     return v.z+(pageIndex==Seats&&!primarySelected()&&p->kind!=18?20:0);

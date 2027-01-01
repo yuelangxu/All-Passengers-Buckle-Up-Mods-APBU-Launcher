@@ -47,6 +47,7 @@ inline bool extraFits(const Object& o,POINT pt,int skip,bool fixedPoint=false,bo
 inline Object extraPosition(int n,POINT pt){
     const auto& list=model.extras;
     auto o=servicePosition(n,pt);o.kind=extraKind;if(n!=3)o.yaw=angle;
+    o.flip=grab>=100&&grab-100<int(list.size())?list[grab-100].flip:nextFlip;
     if(grab>=100&&grab-100<int(list.size()))o.hidden=list[grab-100].hidden;
     if(grab>=100&&grab-100<int(list.size())&&n!=3){
         const auto& prior=list[grab-100];o.pitch=prior.pitch;o.roll=prior.roll;o.canSit=prior.canSit;
@@ -74,6 +75,7 @@ inline void placeStack(POINT pt){
     else if(result==StackResult::TooHigh)message=tr(L"Too high",L"超出舱顶");
     else if(result==StackResult::Blocked)message=tr(L"No room",L"空间不足");
     else{
+        o.flip=nextFlip;nextFlip=0;
         model.extras.push_back(o);model.custom=true;
         chosenCargo=-1;chosenExtra=int(model.extras.size())-1;
         message.clear();
@@ -87,7 +89,7 @@ inline bool extraStamp(POINT pt,bool first){
         if(!first)return true;message.clear();
         if(erase||brush==3){list.erase(list.begin()+j);chosenExtra=-1;model.custom=true;}
         else if(first){
-            extraKind=list[j].kind;if(extraKind!=22)fixture=fixtureIndex(extraKind);angle=list[j].yaw;grab=j+100;
+            nextFlip=0;extraKind=list[j].kind;if(extraKind!=22)fixture=fixtureIndex(extraKind);angle=list[j].yaw;grab=j+100;
             if(pageIndex==Aft)brush=2;
             chosenCargo=-1;chosenExtra=j;
         }
@@ -100,7 +102,7 @@ inline bool extraStamp(POINT pt,bool first){
     auto o=extraPosition(n,pt);
     bool ok=extraFits(o,pt,grab-100,false,true);
     if(!ok){message=n==3?tr(L"Use a clear wall, away from doors and windows.",L"请贴墙放置，避开舱门、舷窗和其他分配器。"):tr(L"Keep clear of items and doors.",L"请避开已有物件、隔板和开关。");refresh();return true;}
-    if(grab>=100)list[grab-100]=o;else list.push_back(o);
+    if(grab>=100)list[grab-100]=o;else{list.push_back(o);nextFlip=0;}
     angle=o.yaw;chosenCargo=-1;chosenExtra=grab>=100?grab-100:int(list.size())-1;
     if(first&&painting)grab=chosenExtra+100;
     model.custom=true;message.clear();refresh();return true;

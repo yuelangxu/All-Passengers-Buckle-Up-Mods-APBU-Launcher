@@ -14,9 +14,36 @@ inline int visibilityState(){
         if(idx>=0&&idx<int(model.seats.size())&&model.seats[idx].hidden!=target->hidden)return 2;
     return target->hidden?1:0;
 }
+inline bool canFlip(){
+    if(!validFile||boxMode||rubber||lockerSelected)return false;
+    if(pageIndex==Seats)return brush!=3;
+    if(pageIndex==Aft||pageIndex==Galley){
+        if(selectedToilet()==&model.toilet)return false;
+        if(pageIndex==Galley&&!extraKind)return fixtureFlag(fixture)&&positionTarget();
+        return true;
+    }
+    return false;
+}
 inline void act(int id){
     if(!toolOpen&&id!=OpenTools&&id!=CloseTools&&id!=Render&&id!=Expand&&id!=Fit&&id!=ZoomIn&&id!=ZoomOut)
         lockerSelected=false;
+    if(id==FlipLR||id==FlipFB){
+        if(three)preview::commitClick();
+        finishStroke();
+        if(!canFlip())return;
+        int bit=id==FlipLR?1:2;
+        if(auto* o=positionTarget()){
+            Plan prior=model;
+            showHandles=false;
+            o->flip^=bit;model.custom=true;nextFlip=0;
+            savePlan(prior);
+        }else{
+            nextFlip^=bit;message.clear();
+        }
+        refresh();return;
+    }
+    if(id==Reset||id==Undo||id==Layer||id==Eraser||id==FileMenu||(id>=Tab&&id<Tab+6)||
+        (id>=Brush&&id<Brush+4)||(id>=Service&&id<Service+8)||id==ExtraWC)nextFlip=0;
     if(id==AutoStack){
         finishStroke();
         autoStack=!autoStack;
